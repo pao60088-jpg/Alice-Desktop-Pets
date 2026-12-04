@@ -10,127 +10,277 @@
     * { box-sizing:border-box }
     html, body { margin:0; width:100%; height:100%; overflow:hidden; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:#171526; color:var(--text); }
     #stage { position:fixed; inset:0; background:radial-gradient(ellipse at 50% 42%,#51405f 0%,#28243c 48%,#141321 100%); }
-    canvas { display:block; width:100%; height:100%; touch-action:pan-y; }
-    .top { position:fixed; top:env(safe-area-inset-top,12px); left:12px; right:12px; display:flex; align-items:center; justify-content:space-between; gap:10px; pointer-events:none; }
+    canvas { display:block; width:100%; height:100%; touch-action:none; }
+    .top { position:fixed; top:env(safe-area-inset-top,12px); left:12px; right:12px; display:flex; align-items:center; justify-content:space-between; gap:10px; pointer-events:none; z-index:10; }
     .brand,.status,.panel { background:var(--panel); border:1px solid #ffffff20; backdrop-filter:blur(14px); box-shadow:0 10px 35px #0003; }
-    .brand { border-radius:18px; padding:10px 14px; font-weight:750; letter-spacing:.2px; }
+    .brand { border-radius:18px; padding:10px 14px; font-weight:750; }
     .brand span { color:var(--pink); }
     .status { border-radius:999px; padding:8px 12px; font-size:12px; color:#f8ddec; }
-    .panel { position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom,0px)); border-radius:22px; padding:14px; }
+    .panel { position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom,0px)); border-radius:22px; padding:14px; z-index:10; }
     .hint { font-size:13px; color:#e9dce8; line-height:1.5; margin:0 0 12px; }
     .actions { display:flex; gap:9px; flex-wrap:wrap; }
-    button,.file-label { border:0; border-radius:14px; padding:12px 14px; color:#28182a; background:linear-gradient(135deg,#ffc2df,#ff91c2); font-weight:750; font-size:14px; cursor:pointer; }
-    button.secondary,.file-label.secondary { color:#fff4fa; background:#ffffff17; border:1px solid #ffffff24; }
-    input { display:none; }
-    #error { color:#ffc3d3; font-size:12px; margin-top:9px; white-space:pre-wrap; }
-    .footer { position:fixed; top:66px; left:12px; font-size:11px; color:#f4ddec; opacity:.8; pointer-events:none; }
-    @media (min-width:700px) { .panel { left:auto; right:20px; bottom:20px; width:360px; } .top { top:16px; left:20px; right:20px; } .footer { left:20px; top:76px; } }
+    button { border:0; border-radius:14px; padding:12px 14px; color:#28182a; background:linear-gradient(135deg,#ffc2df,#ff91c2); font-weight:750; font-size:14px; cursor:pointer; }
+    button.secondary { color:#fff4fa; background:#ffffff17; border:1px solid #ffffff24; }
+    @media (min-width:700px) { .panel { left:auto; right:20px; bottom:20px; width:360px; } .top { top:16px; left:20px; right:20px; } }
   </style>
 </head>
 <body>
   <div id="stage"></div>
   <div class="top">
     <div class="brand">♡ <span>ALICE</span> Desktop Pet</div>
-    <div class="status" id="status">รอโหลดโมเดล Alice</div>
+    <div class="status" id="status">Alice 2D พร้อมแล้ว ♡</div>
   </div>
-  <div class="footer">3D Preview · แตะลากเพื่อหมุน / pinch เพื่อซูม</div>
   <section class="panel">
-    <p class="hint" id="message">เลือกไฟล์ Alice .glb จากแอปไฟล์บน iPad เพื่อแสดงตัวละครในฉาก 3D</p>
+    <p class="hint" id="message">Alice 2D Rigging พื้นฐาน — กระพริบตา หัวเอียง แขนขยับ เดินได้ ลากเพื่อย้ายตำแหน่ง</p>
     <div class="actions">
-      <label class="file-label" for="modelFile">เลือกไฟล์ Alice 3D</label>
-      <input id="modelFile" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json">
-      <button class="secondary" id="reset">จัดมุมมองใหม่</button>
-      <button class="secondary" id="greet">ทักทาย Alice</button>
+      <button id="idle">ยืน</button>
+      <button id="walk">เดิน</button>
+      <button id="greet">ทักทาย</button>
+      <button class="secondary" id="reset">วางกลาง</button>
     </div>
-    <div id="error"></div>
   </section>
-  <script type="importmap">
-    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
-  </script>
-  <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
-    import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+  <script>
+    const canvas = document.createElement('canvas');
+    const stage = document.getElementById('stage');
+    stage.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
 
-    const stage = document.querySelector('#stage');
-    const statusEl = document.querySelector('#status');
-    const messageEl = document.querySelector('#message');
-    const errorEl = document.querySelector('#error');
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x242037);
-
-    const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.01, 2000);
-    camera.position.set(0, 1.5, 4.5);
-    const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.setSize(innerWidth, innerHeight);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    stage.appendChild(renderer.domElement);
-
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x65516f, 2.0));
-    const key = new THREE.DirectionalLight(0xffe8f3, 2.4); key.position.set(3,5,4); scene.add(key);
-    const rim = new THREE.DirectionalLight(0xb7c9ff, 1.2); rim.position.set(-4,2,-3); scene.add(rim);
-
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(1.7, 64), new THREE.MeshBasicMaterial({color:0x8d6689, transparent:true, opacity:.16}));
-    floor.rotation.x = -Math.PI/2; floor.position.y = -0.015; floor.scale.set(1.2,1,1); scene.add(floor);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true; controls.dampingFactor = .07; controls.target.set(0,1,0);
-    controls.minDistance = .5; controls.maxDistance = 15; controls.maxPolarAngle = Math.PI * .88;
-
-    let current = null, currentUrl = null;
-    function frameObject(object) {
-      const box = new THREE.Box3().setFromObject(object);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x,size.y,size.z) || 1;
-      object.position.x -= center.x;
-      object.position.z -= center.z;
-      object.position.y -= box.min.y;
-      const targetY = size.y * .48;
-      controls.target.set(0,targetY,0);
-      const distance = maxDim / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov * .5))) * 1.45;
-      camera.position.set(0, targetY + size.y*.08, distance);
-      camera.near = Math.max(.001, distance/100); camera.far = distance*100; camera.updateProjectionMatrix();
-      controls.minDistance = Math.max(.15, maxDim*.35);
-      controls.maxDistance = maxDim*8;
-      controls.update();
+    let W, H, dpr;
+    function resize() {
+      dpr = Math.min(devicePixelRatio || 1, 2);
+      W = innerWidth; H = innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+    resize();
+    addEventListener('resize', resize);
 
-    async function loadFile(file) {
-      if (!file) return;
-      errorEl.textContent = '';
-      statusEl.textContent = 'กำลังโหลด Alice…';
-      messageEl.textContent = 'กำลังนำโมเดลเข้าสู่ฉาก 3D';
-      if (current) { scene.remove(current); current = null; }
-      if (currentUrl) URL.revokeObjectURL(currentUrl);
-      currentUrl = URL.createObjectURL(file);
-      try {
-        const gltf = await new GLTFLoader().loadAsync(currentUrl);
-        current = gltf.scene;
-        scene.add(current);
-        frameObject(current);
-        const meshCount = [];
-        current.traverse(o => { if (o.isMesh) meshCount.push(o); });
-        statusEl.textContent = 'โหลด Alice สำเร็จ ♡';
-        messageEl.textContent = `แสดงโมเดลแล้ว (${meshCount.length} ส่วน) ลากเพื่อหมุน และใช้นิ้วบีบเพื่อซูม`;
-      } catch (e) {
-        statusEl.textContent = 'โหลดไม่สำเร็จ';
-        errorEl.textContent = 'เปิดไฟล์นี้ไม่ได้: ' + (e?.message || e);
-        messageEl.textContent = 'ลองเลือกไฟล์ .glb อีกครั้ง';
+    // ระบบกระดูก 2D แบบง่าย
+    class Bone {
+      constructor(name, length, angle = 0) {
+        this.name = name;
+        this.length = length;
+        this.angle = angle;       // องศา
+        this.children = [];
+        this.x = 0; this.y = 0;
+      }
+      add(child) { this.children.push(child); return child; }
+      update(parentX = 0, parentY = 0, parentAngle = 0) {
+        const rad = (parentAngle + this.angle) * Math.PI / 180;
+        this.x = parentX + Math.cos(rad) * this.length;
+        this.y = parentY + Math.sin(rad) * this.length;
+        this.children.forEach(c => c.update(this.x, this.y, parentAngle + this.angle));
       }
     }
-    document.querySelector('#modelFile').addEventListener('change', e => loadFile(e.target.files?.[0]));
-    document.querySelector('#reset').addEventListener('click', () => { if (current) frameObject(current); });
-    document.querySelector('#greet').addEventListener('click', () => {
-      messageEl.textContent = current ? 'Alice: สวัสดีค่ะ! ♡ (ระบบสนทนา AI จะเพิ่มในขั้นตอนถัดไป)' : 'ก่อนอื่นเลือกไฟล์ Alice 3D ก่อนนะ';
+
+    // สร้างโครงกระดูก Alice
+    const root = new Bone('root', 0);
+    const body = root.add(new Bone('body', 0));
+    const neck = body.add(new Bone('neck', 0));
+    const head = neck.add(new Bone('head', 0));
+    const hairL = head.add(new Bone('hairL', 40, -30));
+    const hairR = head.add(new Bone('hairR', 40, 30));
+    const armL = body.add(new Bone('armL', 55, 160));
+    const armR = body.add(new Bone('armR', 55, 20));
+    const legL = body.add(new Bone('legL', 70, 100));
+    const legR = body.add(new Bone('legR', 70, 80));
+
+    // สถานะแอนิเมชัน
+    let mode = 'idle';
+    let time = 0;
+    let blink = 0;
+    let nextBlink = 2;
+    let mouth = 0;
+    let posX = W / 2;
+    let posY = H - 220;
+    let dragging = false;
+    let dragOffsetX = 0, dragOffsetY = 0;
+
+    function updateAnimation(dt) {
+      time += dt;
+      nextBlink -= dt;
+      if (nextBlink <= 0) {
+        blink = 1;
+        nextBlink = 2 + Math.random() * 3;
+      }
+      if (blink > 0) blink = Math.max(0, blink - dt * 8);
+
+      // หายใจ
+      const breath = Math.sin(time * 2) * 2;
+      body.angle = breath * 0.5;
+
+      if (mode === 'idle') {
+        head.angle = Math.sin(time * 1.2) * 4;
+        hairL.angle = -30 + Math.sin(time * 1.5) * 6;
+        hairR.angle = 30 + Math.sin(time * 1.5 + 1) * 6;
+        armL.angle = 160 + Math.sin(time * 0.8) * 4;
+        armR.angle = 20 + Math.sin(time * 0.8 + 2) * 4;
+        legL.angle = 100;
+        legR.angle = 80;
+        mouth = 0;
+      } else if (mode === 'walk') {
+        const w = Math.sin(time * 6);
+        head.angle = Math.sin(time * 3) * 3;
+        armL.angle = 160 + w * 40;
+        armR.angle = 20 - w * 40;
+        legL.angle = 100 + w * 35;
+        legR.angle = 80 - w * 35;
+        hairL.angle = -30 + Math.sin(time * 4) * 10;
+        hairR.angle = 30 + Math.sin(time * 4) * 10;
+        posX += Math.sin(time) * 0.5;
+        if (posX < 80) posX = 80;
+        if (posX > W - 80) posX = W - 80;
+      } else if (mode === 'greet') {
+        head.angle = Math.sin(time * 4) * 6;
+        armR.angle = -40 + Math.sin(time * 8) * 25;
+        armL.angle = 160;
+        mouth = Math.sin(time * 10) * 0.5 + 0.5;
+      }
+
+      root.update(posX, posY, -90);
+    }
+
+    function drawAlice() {
+      ctx.clearRect(0, 0, W, H);
+
+      // เงา
+      ctx.fillStyle = 'rgba(0,0,0,0.15)';
+      ctx.beginPath();
+      ctx.ellipse(posX, posY + 140, 50, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // ขา
+      ctx.strokeStyle = '#ffd6e8';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(body.x, body.y);
+      ctx.lineTo(legL.x, legL.y);
+      ctx.moveTo(body.x, body.y);
+      ctx.lineTo(legR.x, legR.y);
+      ctx.stroke();
+
+      // ลำตัว
+      ctx.fillStyle = '#ffb3d1';
+      ctx.beginPath();
+      ctx.ellipse(body.x, body.y - 30, 28, 42, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // แขน
+      ctx.strokeStyle = '#ffe0ef';
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.moveTo(body.x - 10, body.y - 20);
+      ctx.lineTo(armL.x, armL.y);
+      ctx.moveTo(body.x + 10, body.y - 20);
+      ctx.lineTo(armR.x, armR.y);
+      ctx.stroke();
+
+      // มือ
+      ctx.fillStyle = '#fff0f5';
+      ctx.beginPath();
+      ctx.arc(armL.x, armL.y, 8, 0, Math.PI * 2);
+      ctx.arc(armR.x, armR.y, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // หัว
+      ctx.fillStyle = '#ffeef5';
+      ctx.beginPath();
+      ctx.arc(head.x, head.y - 10, 32, 0, Math.PI * 2);
+      ctx.fill();
+
+      // ผม
+      ctx.fillStyle = '#ff9fc9';
+      ctx.beginPath();
+      ctx.ellipse(head.x, head.y - 25, 38, 30, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+      // ผมข้าง
+      ctx.beginPath();
+      ctx.moveTo(head.x - 20, head.y - 15);
+      ctx.quadraticCurveTo(hairL.x, hairL.y, hairL.x + 5, hairL.y + 10);
+      ctx.quadraticCurveTo(head.x - 15, head.y + 5, head.x - 20, head.y - 15);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(head.x + 20, head.y - 15);
+      ctx.quadraticCurveTo(hairR.x, hairR.y, hairR.x - 5, hairR.y + 10);
+      ctx.quadraticCurveTo(head.x + 15, head.y + 5, head.x + 20, head.y - 15);
+      ctx.fill();
+
+      // ตา
+      const eyeY = head.y - 12;
+      const eyeOpen = 1 - blink;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.ellipse(head.x - 12, eyeY, 8, 10 * eyeOpen, 0, 0, Math.PI * 2);
+      ctx.ellipse(head.x + 12, eyeY, 8, 10 * eyeOpen, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (eyeOpen > 0.3) {
+        ctx.fillStyle = '#5a3a4a';
+        ctx.beginPath();
+        ctx.arc(head.x - 12, eyeY, 4, 0, Math.PI * 2);
+        ctx.arc(head.x + 12, eyeY, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // ปาก
+      ctx.strokeStyle = '#ff7ab3';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const mouthY = head.y + 8;
+      if (mouth > 0.3) {
+        ctx.arc(head.x, mouthY - 4, 6, 0.2, Math.PI - 0.2);
+      } else {
+        ctx.moveTo(head.x - 6, mouthY);
+        ctx.quadraticCurveTo(head.x, mouthY + 3, head.x + 6, mouthY);
+      }
+      ctx.stroke();
+    }
+
+    // ลากวาง (Desktop Pet)
+    function getPos(e) {
+      const t = e.touches ? e.touches[0] : e;
+      return { x: t.clientX, y: t.clientY };
+    }
+    canvas.addEventListener('pointerdown', e => {
+      const p = getPos(e);
+      const dx = p.x - posX, dy = p.y - (posY - 40);
+      if (Math.hypot(dx, dy) < 80) {
+        dragging = true;
+        dragOffsetX = posX - p.x;
+        dragOffsetY = posY - p.y;
+        canvas.setPointerCapture(e.pointerId);
+      }
     });
-    addEventListener('resize', () => {
-      camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight);
+    canvas.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const p = getPos(e);
+      posX = p.x + dragOffsetX;
+      posY = p.y + dragOffsetY;
     });
-    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene,camera); });
+    canvas.addEventListener('pointerup', () => dragging = false);
+    canvas.addEventListener('pointercancel', () => dragging = false);
+
+    // ปุ่ม
+    document.getElementById('idle').onclick = () => { mode = 'idle'; document.getElementById('status').textContent = 'ยืนอยู่ ♡'; };
+    document.getElementById('walk').onclick = () => { mode = 'walk'; document.getElementById('status').textContent = 'กำลังเดิน ♡'; };
+    document.getElementById('greet').onclick = () => { 
+      mode = 'greet'; 
+      document.getElementById('status').textContent = 'ทักทาย ♡';
+      setTimeout(() => { if (mode === 'greet') mode = 'idle'; }, 2500);
+    };
+    document.getElementById('reset').onclick = () => { posX = W / 2; posY = H - 220; };
+
+    // ลูป
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      updateAnimation(dt);
+      drawAlice();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
   </script>
 </body>
 </html>

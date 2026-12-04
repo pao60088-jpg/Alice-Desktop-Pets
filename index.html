@@ -17,33 +17,31 @@
     .brand span { color:var(--pink); }
     .status { border-radius:999px; padding:8px 12px; font-size:12px; color:#f8ddec; }
     #speech {
-      position:fixed;
-      background:rgba(28,25,47,.95);
-      border:1px solid #ff9fc955;
-      border-radius:16px;
-      padding:12px 16px;
-      max-width:260px;
-      font-size:14px;
-      line-height:1.45;
-      color:#fff7fc;
-      box-shadow:0 8px 25px #0005;
-      pointer-events:none;
-      z-index:20;
-      opacity:0;
-      transform:translateY(8px);
-      transition:opacity .3s, transform .3s;
-      backdrop-filter:blur(10px);
+      position:fixed; background:rgba(28,25,47,.95); border:1px solid #ff9fc955; border-radius:16px;
+      padding:12px 16px; max-width:260px; font-size:14px; line-height:1.45; color:#fff7fc;
+      box-shadow:0 8px 25px #0005; pointer-events:none; z-index:20; opacity:0; transform:translateY(8px);
+      transition:opacity .3s, transform .3s; backdrop-filter:blur(10px);
     }
     #speech.show { opacity:1; transform:translateY(0); }
     #speech::after {
-      content:'';
-      position:absolute;
-      bottom:-8px;
-      left:50%;
-      transform:translateX(-50%);
-      border:8px solid transparent;
-      border-top-color:rgba(28,25,47,.95);
+      content:''; position:absolute; bottom:-8px; left:50%; transform:translateX(-50%);
+      border:8px solid transparent; border-top-color:rgba(28,25,47,.95);
     }
+    #chat {
+      position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom,0px));
+      background:rgba(28,25,47,.96); border:1px solid #ffffff20; border-radius:22px; padding:14px;
+      z-index:30; backdrop-filter:blur(14px); display:none; flex-direction:column; max-height:50vh;
+    }
+    #chat.show { display:flex; }
+    #messages { flex:1; overflow-y:auto; margin-bottom:10px; font-size:14px; line-height:1.5; max-height:30vh; }
+    .msg { margin:6px 0; padding:8px 12px; border-radius:12px; max-width:85%; }
+    .msg.user { background:#ff9fc9; color:#28182a; margin-left:auto; }
+    .msg.alice { background:#ffffff17; color:#fff7fc; }
+    #inputRow { display:flex; gap:8px; }
+    #chatInput { flex:1; border:0; border-radius:14px; padding:12px 14px; background:#ffffff17; color:#fff7fc; font-size:15px; outline:none; }
+    #sendBtn, #closeBtn { border:0; border-radius:14px; padding:12px 16px; font-weight:750; font-size:14px; cursor:pointer; }
+    #sendBtn { background:linear-gradient(135deg,#ffc2df,#ff91c2); color:#28182a; }
+    #closeBtn { background:#ffffff17; color:#fff4fa; border:1px solid #ffffff24; }
   </style>
 </head>
 <body>
@@ -53,6 +51,14 @@
     <div class="status" id="status">Alice กำลังเล่นอยู่เอง ♡</div>
   </div>
   <div id="speech"></div>
+  <div id="chat">
+    <div id="messages"></div>
+    <div id="inputRow">
+      <input id="chatInput" type="text" placeholder="พิมพ์คุยกับ Alice...">
+      <button id="sendBtn">ส่ง</button>
+      <button id="closeBtn">ปิด</button>
+    </div>
+  </div>
   <script>
     const canvas = document.createElement('canvas');
     const stage = document.getElementById('stage');
@@ -60,6 +66,11 @@
     const ctx = canvas.getContext('2d');
     const speechEl = document.getElementById('speech');
     const statusEl = document.getElementById('status');
+    const chatEl = document.getElementById('chat');
+    const messagesEl = document.getElementById('messages');
+    const chatInput = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const closeBtn = document.getElementById('closeBtn');
 
     let W, H, dpr;
     function resize() {
@@ -72,47 +83,24 @@
     resize();
     addEventListener('resize', resize);
 
-    class Bone {
-      constructor(name, length, angle = 0) {
-        this.name = name;
-        this.length = length;
-        this.angle = angle;
-        this.children = [];
-        this.x = 0; this.y = 0;
-      }
-      add(child) { this.children.push(child); return child; }
-      update(parentX = 0, parentY = 0, parentAngle = 0) {
-        const rad = (parentAngle + this.angle) * Math.PI / 180;
-        this.x = parentX + Math.cos(rad) * this.length;
-        this.y = parentY + Math.sin(rad) * this.length;
-        this.children.forEach(c => c.update(this.x, this.y, parentAngle + this.angle));
-      }
-    }
-
-    const root = new Bone('root', 0);
-    const body = root.add(new Bone('body', 0));
-    const neck = body.add(new Bone('neck', 0));
-    const head = neck.add(new Bone('head', 0));
-    const hairL = head.add(new Bone('hairL', 40, -30));
-    const hairR = head.add(new Bone('hairR', 40, 30));
-    const armL = body.add(new Bone('armL', 55, 160));
-    const armR = body.add(new Bone('armR', 55, 20));
-    const legL = body.add(new Bone('legL', 70, 100));
-    const legR = body.add(new Bone('legR', 70, 80));
+    const aliceImg = new Image();
+    aliceImg.src = 'alice.png';
+    let imgReady = false;
+    aliceImg.onload = () => imgReady = true;
 
     let mode = 'idle';
     let modeTimer = 0;
     let time = 0;
-    let blink = 0;
-    let nextBlink = 2;
-    let mouth = 0;
     let posX = W / 2;
-    let posY = H - 220;
+    let posY = H - 280;
     let velX = 0;
+    let scale = 0.45;
     let dragging = false;
     let dragOffsetX = 0, dragOffsetY = 0;
     let speechTimer = 0;
     let nextSpeech = 8 + Math.random() * 10;
+    let chatOpen = false;
+    let bob = 0;
 
     const questions = [
       "วันนี้เป็นยังไงบ้างคะ? ♡",
@@ -120,11 +108,23 @@
       "คุณกำลังทำอะไรอยู่เหรอ?",
       "หิวข้าวหรือยังคะ?",
       "วันนี้เรียนหนักไหม?",
-      "อยากฟังเรื่องอะไรไหม?",
       "ฉันน่ารักไหม? ♡",
       "พักผ่อนบ้างนะคะ",
       "วันนี้มีความสุขไหม?",
       "อยากให้ฉันเดินเล่นด้วยไหม?"
+    ];
+
+    const aliceReplies = [
+      "ได้เลยค่ะ! ♡",
+      "น่ารักจังเลยนะคะ",
+      "ฉันชอบคุยกับคุณมากเลย",
+      "มีอะไรให้ช่วยไหมคะ?",
+      "วันนี้ฉันมีความสุขมากค่ะ",
+      "คุณน่ารักเหมือนกันนะ ♡",
+      "เล่าให้ฟังอีกได้ไหม?",
+      "ฉันจะอยู่ตรงนี้กับคุณนะ",
+      "โอเคค่ะ เข้าใจแล้ว",
+      "อยากทำอะไรต่อดีคะ?"
     ];
 
     function showSpeech(text) {
@@ -132,24 +132,61 @@
       speechEl.classList.add('show');
       speechTimer = 4.5;
       const bubbleX = Math.max(20, Math.min(W - 280, posX - 130));
-      const bubbleY = Math.max(80, posY - 180);
+      const bubbleY = Math.max(80, posY - 160);
       speechEl.style.left = bubbleX + 'px';
       speechEl.style.top = bubbleY + 'px';
     }
 
-    function hideSpeech() {
-      speechEl.classList.remove('show');
+    function hideSpeech() { speechEl.classList.remove('show'); }
+
+    function addMessage(text, who) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + who;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
     }
+
+    function openChat() {
+      chatOpen = true;
+      chatEl.classList.add('show');
+      statusEl.textContent = 'กำลังคุยกับ Alice ♡';
+      if (messagesEl.children.length === 0) addMessage("สวัสดีค่ะ! วันนี้เป็นยังไงบ้าง? ♡", "alice");
+      setTimeout(() => chatInput.focus(), 100);
+    }
+
+    function closeChat() {
+      chatOpen = false;
+      chatEl.classList.remove('show');
+      statusEl.textContent = 'Alice กำลังเล่นอยู่เอง ♡';
+    }
+
+    function sendMessage() {
+      const text = chatInput.value.trim();
+      if (!text) return;
+      addMessage(text, "user");
+      chatInput.value = "";
+      setTimeout(() => {
+        const reply = aliceReplies[Math.floor(Math.random() * aliceReplies.length)];
+        addMessage(reply, "alice");
+      }, 600 + Math.random() * 800);
+    }
+
+    sendBtn.onclick = sendMessage;
+    closeBtn.onclick = closeChat;
+    chatInput.onkeydown = e => { if (e.key === 'Enter') sendMessage(); };
 
     function setMode(newMode, duration) {
       mode = newMode;
       modeTimer = duration;
-      if (newMode === 'idle') statusEl.textContent = 'Alice ยืนเล่นอยู่เอง ♡';
-      else if (newMode === 'walk') statusEl.textContent = 'Alice กำลังเดินเล่น ♡';
-      else if (newMode === 'greet') statusEl.textContent = 'Alice ทักทายเอง ♡';
+      if (!chatOpen) {
+        if (newMode === 'idle') statusEl.textContent = 'Alice ยืนเล่นอยู่เอง ♡';
+        else if (newMode === 'walk') statusEl.textContent = 'Alice กำลังเดินเล่น ♡';
+        else if (newMode === 'greet') statusEl.textContent = 'Alice ทักทายเอง ♡';
+      }
     }
 
-    function updateAnimation(dt) {
+    function update(dt) {
       time += dt;
       modeTimer -= dt;
       nextSpeech -= dt;
@@ -158,178 +195,88 @@
         if (speechTimer <= 0) hideSpeech();
       }
 
-      if (modeTimer <= 0) {
+      if (!chatOpen && modeTimer <= 0) {
         const r = Math.random();
         if (r < 0.55) setMode('idle', 4 + Math.random() * 6);
         else if (r < 0.85) setMode('walk', 3 + Math.random() * 4);
         else setMode('greet', 2.2);
       }
 
-      if (nextSpeech <= 0 && speechTimer <= 0) {
-        const q = questions[Math.floor(Math.random() * questions.length)];
-        showSpeech(q);
+      if (!chatOpen && nextSpeech <= 0 && speechTimer <= 0) {
+        showSpeech(questions[Math.floor(Math.random() * questions.length)]);
         nextSpeech = 12 + Math.random() * 18;
-        if (Math.random() < 0.6) setMode('greet', 2.5);
       }
 
-      nextBlink -= dt;
-      if (nextBlink <= 0) {
-        blink = 1;
-        nextBlink = 1.8 + Math.random() * 3.5;
-      }
-      if (blink > 0) blink = Math.max(0, blink - dt * 9);
+      bob = Math.sin(time * 2) * 6;
 
-      const breath = Math.sin(time * 2) * 2;
-      body.angle = breath * 0.4;
-
-      if (mode === 'idle') {
-        head.angle = Math.sin(time * 1.1) * 5;
-        hairL.angle = -30 + Math.sin(time * 1.4) * 7;
-        hairR.angle = 30 + Math.sin(time * 1.4 + 1) * 7;
-        armL.angle = 160 + Math.sin(time * 0.7) * 5;
-        armR.angle = 20 + Math.sin(time * 0.7 + 2) * 5;
-        legL.angle = 100;
-        legR.angle = 80;
-        mouth = speechTimer > 0 ? 0.4 : 0;
+      if (mode === 'walk' && !chatOpen) {
+        velX = Math.sin(time * 0.5) * 40;
+        posX += velX * dt;
+        if (posX < 100) { posX = 100; velX = Math.abs(velX); }
+        if (posX > W - 100) { posX = W - 100; velX = -Math.abs(velX); }
+      } else {
         velX *= 0.9;
-      } else if (mode === 'walk') {
-        const w = Math.sin(time * 5.5);
-        head.angle = Math.sin(time * 2.8) * 3;
-        armL.angle = 160 + w * 38;
-        armR.angle = 20 - w * 38;
-        legL.angle = 100 + w * 32;
-        legR.angle = 80 - w * 32;
-        hairL.angle = -30 + Math.sin(time * 3.5) * 12;
-        hairR.angle = 30 + Math.sin(time * 3.5) * 12;
-        velX = Math.sin(time * 0.4) * 35;
-        mouth = 0;
-      } else if (mode === 'greet') {
-        head.angle = Math.sin(time * 5) * 7;
-        armR.angle = -35 + Math.sin(time * 9) * 28;
-        armL.angle = 155;
-        hairL.angle = -25 + Math.sin(time * 4) * 8;
-        hairR.angle = 25 + Math.sin(time * 4) * 8;
-        mouth = Math.sin(time * 12) * 0.4 + 0.5;
-        velX *= 0.85;
       }
-
-      posX += velX * dt;
-      if (posX < 70) { posX = 70; velX = Math.abs(velX); }
-      if (posX > W - 70) { posX = W - 70; velX = -Math.abs(velX); }
-
-      root.update(posX, posY, -90);
     }
 
-    function drawAlice() {
+    function draw() {
       ctx.clearRect(0, 0, W, H);
-
-      ctx.fillStyle = 'rgba(0,0,0,0.12)';
-      ctx.beginPath();
-      ctx.ellipse(posX, posY + 140, 48, 11, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#ffd6e8';
-      ctx.lineWidth = 14;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(body.x, body.y);
-      ctx.lineTo(legL.x, legL.y);
-      ctx.moveTo(body.x, body.y);
-      ctx.lineTo(legR.x, legR.y);
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffb3d1';
-      ctx.beginPath();
-      ctx.ellipse(body.x, body.y - 30, 28, 42, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#ffe0ef';
-      ctx.lineWidth = 12;
-      ctx.beginPath();
-      ctx.moveTo(body.x - 10, body.y - 20);
-      ctx.lineTo(armL.x, armL.y);
-      ctx.moveTo(body.x + 10, body.y - 20);
-      ctx.lineTo(armR.x, armR.y);
-      ctx.stroke();
-
-      ctx.fillStyle = '#fff0f5';
-      ctx.beginPath();
-      ctx.arc(armL.x, armL.y, 8, 0, Math.PI * 2);
-      ctx.arc(armR.x, armR.y, 8, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#ffeef5';
-      ctx.beginPath();
-      ctx.arc(head.x, head.y - 10, 32, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#ff9fc9';
-      ctx.beginPath();
-      ctx.ellipse(head.x, head.y - 25, 38, 30, 0, Math.PI, Math.PI * 2);
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(head.x - 20, head.y - 15);
-      ctx.quadraticCurveTo(hairL.x, hairL.y, hairL.x + 5, hairL.y + 10);
-      ctx.quadraticCurveTo(head.x - 15, head.y + 5, head.x - 20, head.y - 15);
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(head.x + 20, head.y - 15);
-      ctx.quadraticCurveTo(hairR.x, hairR.y, hairR.x - 5, hairR.y + 10);
-      ctx.quadraticCurveTo(head.x + 15, head.y + 5, head.x + 20, head.y - 15);
-      ctx.fill();
-
-      const eyeY = head.y - 12;
-      const eyeOpen = 1 - blink;
-      ctx.fillStyle = '#fff';
-      ctx.beginPath();
-      ctx.ellipse(head.x - 12, eyeY, 8, 10 * eyeOpen, 0, 0, Math.PI * 2);
-      ctx.ellipse(head.x + 12, eyeY, 8, 10 * eyeOpen, 0, 0, Math.PI * 2);
-      ctx.fill();
-      if (eyeOpen > 0.3) {
-        ctx.fillStyle = '#5a3a4a';
-        ctx.beginPath();
-        ctx.arc(head.x - 12, eyeY, 4, 0, Math.PI * 2);
-        ctx.arc(head.x + 12, eyeY, 4, 0, Math.PI * 2);
-        ctx.fill();
+      if (!imgReady) {
+        ctx.fillStyle = '#fff7fc';
+        ctx.font = '16px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('กำลังโหลด Alice...', W/2, H/2);
+        return;
       }
 
-      ctx.strokeStyle = '#ff7ab3';
-      ctx.lineWidth = 2;
+      const w = aliceImg.width * scale;
+      const h = aliceImg.height * scale;
+      const x = posX - w / 2;
+      const y = posY - h + bob;
+
+      ctx.save();
+      ctx.translate(posX, y + h);
+      if (mode === 'walk') ctx.scale(velX > 0 ? 1 : -1, 1);
+      ctx.drawImage(aliceImg, -w/2, -h, w, h);
+      ctx.restore();
+
+      // เงา
+      ctx.fillStyle = 'rgba(0,0,0,0.15)';
       ctx.beginPath();
-      const mouthY = head.y + 8;
-      if (mouth > 0.3) {
-        ctx.arc(head.x, mouthY - 4, 6, 0.2, Math.PI - 0.2);
-      } else {
-        ctx.moveTo(head.x - 6, mouthY);
-        ctx.quadraticCurveTo(head.x, mouthY + 3, head.x + 6, mouthY);
-      }
-      ctx.stroke();
+      ctx.ellipse(posX, posY + 10, w * 0.3, 12, 0, 0, Math.PI*2);
+      ctx.fill();
     }
 
     function getPos(e) {
       const t = e.touches ? e.touches[0] : e;
       return { x: t.clientX, y: t.clientY };
     }
+
+    let tapStart = 0;
     canvas.addEventListener('pointerdown', e => {
       const p = getPos(e);
-      const dx = p.x - posX, dy = p.y - (posY - 40);
-      if (Math.hypot(dx, dy) < 90) {
+      const dx = p.x - posX, dy = p.y - (posY - 100);
+      if (Math.hypot(dx, dy) < 120) {
         dragging = true;
         dragOffsetX = posX - p.x;
         dragOffsetY = posY - p.y;
         canvas.setPointerCapture(e.pointerId);
         velX = 0;
+        tapStart = Date.now();
       }
     });
     canvas.addEventListener('pointermove', e => {
       if (!dragging) return;
       const p = getPos(e);
+      const moved = Math.hypot(p.x - (posX - dragOffsetX), p.y - (posY - dragOffsetY));
+      if (moved > 15) tapStart = 0;
       posX = p.x + dragOffsetX;
       posY = p.y + dragOffsetY;
     });
-    canvas.addEventListener('pointerup', () => dragging = false);
+    canvas.addEventListener('pointerup', () => {
+      if (dragging && tapStart && Date.now() - tapStart < 250) openChat();
+      dragging = false;
+    });
     canvas.addEventListener('pointercancel', () => dragging = false);
 
     setMode('idle', 3);
@@ -338,9 +285,8 @@
     function loop(now) {
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
-      if (!dragging) updateAnimation(dt);
-      else root.update(posX, posY, -90);
-      drawAlice();
+      if (!dragging) update(dt);
+      draw();
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);

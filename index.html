@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171526">
+  <title>Alice Desktop Pet</title>
+  <style>
+    :root { color-scheme: dark; --panel: rgba(28,25,47,.88); --pink:#ff9fc9; --text:#fff7fc; }
+    * { box-sizing:border-box }
+    html, body { margin:0; width:100%; height:100%; overflow:hidden; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:#171526; color:var(--text); }
+    #stage { position:fixed; inset:0; background:radial-gradient(ellipse at 50% 42%,#51405f 0%,#28243c 48%,#141321 100%); }
+    canvas { display:block; width:100%; height:100%; touch-action:pan-y; }
+    .top { position:fixed; top:env(safe-area-inset-top,12px); left:12px; right:12px; display:flex; align-items:center; justify-content:space-between; gap:10px; pointer-events:none; }
+    .brand,.status,.panel { background:var(--panel); border:1px solid #ffffff20; backdrop-filter:blur(14px); box-shadow:0 10px 35px #0003; }
+    .brand { border-radius:18px; padding:10px 14px; font-weight:750; letter-spacing:.2px; }
+    .brand span { color:var(--pink); }
+    .status { border-radius:999px; padding:8px 12px; font-size:12px; color:#f8ddec; }
+    .panel { position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom,0px)); border-radius:22px; padding:14px; }
+    .hint { font-size:13px; color:#e9dce8; line-height:1.5; margin:0 0 12px; }
+    .actions { display:flex; gap:9px; flex-wrap:wrap; }
+    button,.file-label { border:0; border-radius:14px; padding:12px 14px; color:#28182a; background:linear-gradient(135deg,#ffc2df,#ff91c2); font-weight:750; font-size:14px; cursor:pointer; }
+    button.secondary,.file-label.secondary { color:#fff4fa; background:#ffffff17; border:1px solid #ffffff24; }
+    input { display:none; }
+    #error { color:#ffc3d3; font-size:12px; margin-top:9px; white-space:pre-wrap; }
+    .footer { position:fixed; top:66px; left:12px; font-size:11px; color:#f4ddec; opacity:.8; pointer-events:none; }
+    @media (min-width:700px) { .panel { left:auto; right:20px; bottom:20px; width:360px; } .top { top:16px; left:20px; right:20px; } .footer { left:20px; top:76px; } }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div class="top">
+    <div class="brand">♡ <span>ALICE</span> Desktop Pet</div>
+    <div class="status" id="status">รอโหลดโมเดล Alice</div>
+  </div>
+  <div class="footer">3D Preview · แตะลากเพื่อหมุน / pinch เพื่อซูม</div>
+  <section class="panel">
+    <p class="hint" id="message">เลือกไฟล์ Alice .glb จากแอปไฟล์บน iPad เพื่อแสดงตัวละครในฉาก 3D</p>
+    <div class="actions">
+      <label class="file-label" for="modelFile">เลือกไฟล์ Alice 3D</label>
+      <input id="modelFile" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json">
+      <button class="secondary" id="reset">จัดมุมมองใหม่</button>
+      <button class="secondary" id="greet">ทักทาย Alice</button>
+    </div>
+    <div id="error"></div>
+  </section>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+    import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+
+    const stage = document.querySelector('#stage');
+    const statusEl = document.querySelector('#status');
+    const messageEl = document.querySelector('#message');
+    const errorEl = document.querySelector('#error');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x242037);
+
+    const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.01, 2000);
+    camera.position.set(0, 1.5, 4.5);
+    const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    stage.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x65516f, 2.0));
+    const key = new THREE.DirectionalLight(0xffe8f3, 2.4); key.position.set(3,5,4); scene.add(key);
+    const rim = new THREE.DirectionalLight(0xb7c9ff, 1.2); rim.position.set(-4,2,-3); scene.add(rim);
+
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(1.7, 64), new THREE.MeshBasicMaterial({color:0x8d6689, transparent:true, opacity:.16}));
+    floor.rotation.x = -Math.PI/2; floor.position.y = -0.015; floor.scale.set(1.2,1,1); scene.add(floor);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.dampingFactor = .07; controls.target.set(0,1,0);
+    controls.minDistance = .5; controls.maxDistance = 15; controls.maxPolarAngle = Math.PI * .88;
+
+    let current = null, currentUrl = null;
+    function frameObject(object) {
+      const box = new THREE.Box3().setFromObject(object);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x,size.y,size.z) || 1;
+      object.position.x -= center.x;
+      object.position.z -= center.z;
+      object.position.y -= box.min.y;
+      const targetY = size.y * .48;
+      controls.target.set(0,targetY,0);
+      const distance = maxDim / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov * .5))) * 1.45;
+      camera.position.set(0, targetY + size.y*.08, distance);
+      camera.near = Math.max(.001, distance/100); camera.far = distance*100; camera.updateProjectionMatrix();
+      controls.minDistance = Math.max(.15, maxDim*.35);
+      controls.maxDistance = maxDim*8;
+      controls.update();
+    }
+
+    async function loadFile(file) {
+      if (!file) return;
+      errorEl.textContent = '';
+      statusEl.textContent = 'กำลังโหลด Alice…';
+      messageEl.textContent = 'กำลังนำโมเดลเข้าสู่ฉาก 3D';
+      if (current) { scene.remove(current); current = null; }
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+      currentUrl = URL.createObjectURL(file);
+      try {
+        const gltf = await new GLTFLoader().loadAsync(currentUrl);
+        current = gltf.scene;
+        scene.add(current);
+        frameObject(current);
+        const meshCount = [];
+        current.traverse(o => { if (o.isMesh) meshCount.push(o); });
+        statusEl.textContent = 'โหลด Alice สำเร็จ ♡';
+        messageEl.textContent = `แสดงโมเดลแล้ว (${meshCount.length} ส่วน) ลากเพื่อหมุน และใช้นิ้วบีบเพื่อซูม`;
+      } catch (e) {
+        statusEl.textContent = 'โหลดไม่สำเร็จ';
+        errorEl.textContent = 'เปิดไฟล์นี้ไม่ได้: ' + (e?.message || e);
+        messageEl.textContent = 'ลองเลือกไฟล์ .glb อีกครั้ง';
+      }
+    }
+    document.querySelector('#modelFile').addEventListener('change', e => loadFile(e.target.files?.[0]));
+    document.querySelector('#reset').addEventListener('click', () => { if (current) frameObject(current); });
+    document.querySelector('#greet').addEventListener('click', () => {
+      messageEl.textContent = current ? 'Alice: สวัสดีค่ะ! ♡ (ระบบสนทนา AI จะเพิ่มในขั้นตอนถัดไป)' : 'ก่อนอื่นเลือกไฟล์ Alice 3D ก่อนนะ';
+    });
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight);
+    });
+    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene,camera); });
+  </script>
+</body>
+</html>

@@ -12,38 +12,54 @@
     #stage { position:fixed; inset:0; background:radial-gradient(ellipse at 50% 42%,#51405f 0%,#28243c 48%,#141321 100%); }
     canvas { display:block; width:100%; height:100%; touch-action:none; }
     .top { position:fixed; top:env(safe-area-inset-top,12px); left:12px; right:12px; display:flex; align-items:center; justify-content:space-between; gap:10px; pointer-events:none; z-index:10; }
-    .brand,.status,.panel { background:var(--panel); border:1px solid #ffffff20; backdrop-filter:blur(14px); box-shadow:0 10px 35px #0003; }
+    .brand,.status { background:var(--panel); border:1px solid #ffffff20; backdrop-filter:blur(14px); box-shadow:0 10px 35px #0003; }
     .brand { border-radius:18px; padding:10px 14px; font-weight:750; }
     .brand span { color:var(--pink); }
     .status { border-radius:999px; padding:8px 12px; font-size:12px; color:#f8ddec; }
-    .panel { position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom,0px)); border-radius:22px; padding:14px; z-index:10; }
-    .hint { font-size:13px; color:#e9dce8; line-height:1.5; margin:0 0 12px; }
-    .actions { display:flex; gap:9px; flex-wrap:wrap; }
-    button { border:0; border-radius:14px; padding:12px 14px; color:#28182a; background:linear-gradient(135deg,#ffc2df,#ff91c2); font-weight:750; font-size:14px; cursor:pointer; }
-    button.secondary { color:#fff4fa; background:#ffffff17; border:1px solid #ffffff24; }
-    @media (min-width:700px) { .panel { left:auto; right:20px; bottom:20px; width:360px; } .top { top:16px; left:20px; right:20px; } }
+    #speech {
+      position:fixed;
+      background:rgba(28,25,47,.95);
+      border:1px solid #ff9fc955;
+      border-radius:16px;
+      padding:12px 16px;
+      max-width:260px;
+      font-size:14px;
+      line-height:1.45;
+      color:#fff7fc;
+      box-shadow:0 8px 25px #0005;
+      pointer-events:none;
+      z-index:20;
+      opacity:0;
+      transform:translateY(8px);
+      transition:opacity .3s, transform .3s;
+      backdrop-filter:blur(10px);
+    }
+    #speech.show { opacity:1; transform:translateY(0); }
+    #speech::after {
+      content:'';
+      position:absolute;
+      bottom:-8px;
+      left:50%;
+      transform:translateX(-50%);
+      border:8px solid transparent;
+      border-top-color:rgba(28,25,47,.95);
+    }
   </style>
 </head>
 <body>
   <div id="stage"></div>
   <div class="top">
     <div class="brand">♡ <span>ALICE</span> Desktop Pet</div>
-    <div class="status" id="status">Alice 2D พร้อมแล้ว ♡</div>
+    <div class="status" id="status">Alice กำลังเล่นอยู่เอง ♡</div>
   </div>
-  <section class="panel">
-    <p class="hint" id="message">Alice 2D Rigging พื้นฐาน — กระพริบตา หัวเอียง แขนขยับ เดินได้ ลากเพื่อย้ายตำแหน่ง</p>
-    <div class="actions">
-      <button id="idle">ยืน</button>
-      <button id="walk">เดิน</button>
-      <button id="greet">ทักทาย</button>
-      <button class="secondary" id="reset">วางกลาง</button>
-    </div>
-  </section>
+  <div id="speech"></div>
   <script>
     const canvas = document.createElement('canvas');
     const stage = document.getElementById('stage');
     stage.appendChild(canvas);
     const ctx = canvas.getContext('2d');
+    const speechEl = document.getElementById('speech');
+    const statusEl = document.getElementById('status');
 
     let W, H, dpr;
     function resize() {
@@ -56,12 +72,11 @@
     resize();
     addEventListener('resize', resize);
 
-    // ระบบกระดูก 2D แบบง่าย
     class Bone {
       constructor(name, length, angle = 0) {
         this.name = name;
         this.length = length;
-        this.angle = angle;       // องศา
+        this.angle = angle;
         this.children = [];
         this.x = 0; this.y = 0;
       }
@@ -74,7 +89,6 @@
       }
     }
 
-    // สร้างโครงกระดูก Alice
     const root = new Bone('root', 0);
     const body = root.add(new Bone('body', 0));
     const neck = body.add(new Bone('neck', 0));
@@ -86,57 +100,122 @@
     const legL = body.add(new Bone('legL', 70, 100));
     const legR = body.add(new Bone('legR', 70, 80));
 
-    // สถานะแอนิเมชัน
     let mode = 'idle';
+    let modeTimer = 0;
     let time = 0;
     let blink = 0;
     let nextBlink = 2;
     let mouth = 0;
     let posX = W / 2;
     let posY = H - 220;
+    let velX = 0;
     let dragging = false;
     let dragOffsetX = 0, dragOffsetY = 0;
+    let speechTimer = 0;
+    let nextSpeech = 8 + Math.random() * 10;
+
+    const questions = [
+      "วันนี้เป็นยังไงบ้างคะ? ♡",
+      "อยากให้ฉันทำอะไรไหม?",
+      "คุณกำลังทำอะไรอยู่เหรอ?",
+      "หิวข้าวหรือยังคะ?",
+      "วันนี้เรียนหนักไหม?",
+      "อยากฟังเรื่องอะไรไหม?",
+      "ฉันน่ารักไหม? ♡",
+      "พักผ่อนบ้างนะคะ",
+      "วันนี้มีความสุขไหม?",
+      "อยากให้ฉันเดินเล่นด้วยไหม?"
+    ];
+
+    function showSpeech(text) {
+      speechEl.textContent = text;
+      speechEl.classList.add('show');
+      speechTimer = 4.5;
+      const bubbleX = Math.max(20, Math.min(W - 280, posX - 130));
+      const bubbleY = Math.max(80, posY - 180);
+      speechEl.style.left = bubbleX + 'px';
+      speechEl.style.top = bubbleY + 'px';
+    }
+
+    function hideSpeech() {
+      speechEl.classList.remove('show');
+    }
+
+    function setMode(newMode, duration) {
+      mode = newMode;
+      modeTimer = duration;
+      if (newMode === 'idle') statusEl.textContent = 'Alice ยืนเล่นอยู่เอง ♡';
+      else if (newMode === 'walk') statusEl.textContent = 'Alice กำลังเดินเล่น ♡';
+      else if (newMode === 'greet') statusEl.textContent = 'Alice ทักทายเอง ♡';
+    }
 
     function updateAnimation(dt) {
       time += dt;
+      modeTimer -= dt;
+      nextSpeech -= dt;
+      if (speechTimer > 0) {
+        speechTimer -= dt;
+        if (speechTimer <= 0) hideSpeech();
+      }
+
+      if (modeTimer <= 0) {
+        const r = Math.random();
+        if (r < 0.55) setMode('idle', 4 + Math.random() * 6);
+        else if (r < 0.85) setMode('walk', 3 + Math.random() * 4);
+        else setMode('greet', 2.2);
+      }
+
+      if (nextSpeech <= 0 && speechTimer <= 0) {
+        const q = questions[Math.floor(Math.random() * questions.length)];
+        showSpeech(q);
+        nextSpeech = 12 + Math.random() * 18;
+        if (Math.random() < 0.6) setMode('greet', 2.5);
+      }
+
       nextBlink -= dt;
       if (nextBlink <= 0) {
         blink = 1;
-        nextBlink = 2 + Math.random() * 3;
+        nextBlink = 1.8 + Math.random() * 3.5;
       }
-      if (blink > 0) blink = Math.max(0, blink - dt * 8);
+      if (blink > 0) blink = Math.max(0, blink - dt * 9);
 
-      // หายใจ
       const breath = Math.sin(time * 2) * 2;
-      body.angle = breath * 0.5;
+      body.angle = breath * 0.4;
 
       if (mode === 'idle') {
-        head.angle = Math.sin(time * 1.2) * 4;
-        hairL.angle = -30 + Math.sin(time * 1.5) * 6;
-        hairR.angle = 30 + Math.sin(time * 1.5 + 1) * 6;
-        armL.angle = 160 + Math.sin(time * 0.8) * 4;
-        armR.angle = 20 + Math.sin(time * 0.8 + 2) * 4;
+        head.angle = Math.sin(time * 1.1) * 5;
+        hairL.angle = -30 + Math.sin(time * 1.4) * 7;
+        hairR.angle = 30 + Math.sin(time * 1.4 + 1) * 7;
+        armL.angle = 160 + Math.sin(time * 0.7) * 5;
+        armR.angle = 20 + Math.sin(time * 0.7 + 2) * 5;
         legL.angle = 100;
         legR.angle = 80;
-        mouth = 0;
+        mouth = speechTimer > 0 ? 0.4 : 0;
+        velX *= 0.9;
       } else if (mode === 'walk') {
-        const w = Math.sin(time * 6);
-        head.angle = Math.sin(time * 3) * 3;
-        armL.angle = 160 + w * 40;
-        armR.angle = 20 - w * 40;
-        legL.angle = 100 + w * 35;
-        legR.angle = 80 - w * 35;
-        hairL.angle = -30 + Math.sin(time * 4) * 10;
-        hairR.angle = 30 + Math.sin(time * 4) * 10;
-        posX += Math.sin(time) * 0.5;
-        if (posX < 80) posX = 80;
-        if (posX > W - 80) posX = W - 80;
+        const w = Math.sin(time * 5.5);
+        head.angle = Math.sin(time * 2.8) * 3;
+        armL.angle = 160 + w * 38;
+        armR.angle = 20 - w * 38;
+        legL.angle = 100 + w * 32;
+        legR.angle = 80 - w * 32;
+        hairL.angle = -30 + Math.sin(time * 3.5) * 12;
+        hairR.angle = 30 + Math.sin(time * 3.5) * 12;
+        velX = Math.sin(time * 0.4) * 35;
+        mouth = 0;
       } else if (mode === 'greet') {
-        head.angle = Math.sin(time * 4) * 6;
-        armR.angle = -40 + Math.sin(time * 8) * 25;
-        armL.angle = 160;
-        mouth = Math.sin(time * 10) * 0.5 + 0.5;
+        head.angle = Math.sin(time * 5) * 7;
+        armR.angle = -35 + Math.sin(time * 9) * 28;
+        armL.angle = 155;
+        hairL.angle = -25 + Math.sin(time * 4) * 8;
+        hairR.angle = 25 + Math.sin(time * 4) * 8;
+        mouth = Math.sin(time * 12) * 0.4 + 0.5;
+        velX *= 0.85;
       }
+
+      posX += velX * dt;
+      if (posX < 70) { posX = 70; velX = Math.abs(velX); }
+      if (posX > W - 70) { posX = W - 70; velX = -Math.abs(velX); }
 
       root.update(posX, posY, -90);
     }
@@ -144,13 +223,11 @@
     function drawAlice() {
       ctx.clearRect(0, 0, W, H);
 
-      // เงา
-      ctx.fillStyle = 'rgba(0,0,0,0.15)';
+      ctx.fillStyle = 'rgba(0,0,0,0.12)';
       ctx.beginPath();
-      ctx.ellipse(posX, posY + 140, 50, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(posX, posY + 140, 48, 11, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // ขา
       ctx.strokeStyle = '#ffd6e8';
       ctx.lineWidth = 14;
       ctx.lineCap = 'round';
@@ -161,13 +238,11 @@
       ctx.lineTo(legR.x, legR.y);
       ctx.stroke();
 
-      // ลำตัว
       ctx.fillStyle = '#ffb3d1';
       ctx.beginPath();
       ctx.ellipse(body.x, body.y - 30, 28, 42, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // แขน
       ctx.strokeStyle = '#ffe0ef';
       ctx.lineWidth = 12;
       ctx.beginPath();
@@ -177,37 +252,34 @@
       ctx.lineTo(armR.x, armR.y);
       ctx.stroke();
 
-      // มือ
       ctx.fillStyle = '#fff0f5';
       ctx.beginPath();
       ctx.arc(armL.x, armL.y, 8, 0, Math.PI * 2);
       ctx.arc(armR.x, armR.y, 8, 0, Math.PI * 2);
       ctx.fill();
 
-      // หัว
       ctx.fillStyle = '#ffeef5';
       ctx.beginPath();
       ctx.arc(head.x, head.y - 10, 32, 0, Math.PI * 2);
       ctx.fill();
 
-      // ผม
       ctx.fillStyle = '#ff9fc9';
       ctx.beginPath();
       ctx.ellipse(head.x, head.y - 25, 38, 30, 0, Math.PI, Math.PI * 2);
       ctx.fill();
-      // ผมข้าง
+
       ctx.beginPath();
       ctx.moveTo(head.x - 20, head.y - 15);
       ctx.quadraticCurveTo(hairL.x, hairL.y, hairL.x + 5, hairL.y + 10);
       ctx.quadraticCurveTo(head.x - 15, head.y + 5, head.x - 20, head.y - 15);
       ctx.fill();
+
       ctx.beginPath();
       ctx.moveTo(head.x + 20, head.y - 15);
       ctx.quadraticCurveTo(hairR.x, hairR.y, hairR.x - 5, hairR.y + 10);
       ctx.quadraticCurveTo(head.x + 15, head.y + 5, head.x + 20, head.y - 15);
       ctx.fill();
 
-      // ตา
       const eyeY = head.y - 12;
       const eyeOpen = 1 - blink;
       ctx.fillStyle = '#fff';
@@ -223,7 +295,6 @@
         ctx.fill();
       }
 
-      // ปาก
       ctx.strokeStyle = '#ff7ab3';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -237,7 +308,6 @@
       ctx.stroke();
     }
 
-    // ลากวาง (Desktop Pet)
     function getPos(e) {
       const t = e.touches ? e.touches[0] : e;
       return { x: t.clientX, y: t.clientY };
@@ -245,11 +315,12 @@
     canvas.addEventListener('pointerdown', e => {
       const p = getPos(e);
       const dx = p.x - posX, dy = p.y - (posY - 40);
-      if (Math.hypot(dx, dy) < 80) {
+      if (Math.hypot(dx, dy) < 90) {
         dragging = true;
         dragOffsetX = posX - p.x;
         dragOffsetY = posY - p.y;
         canvas.setPointerCapture(e.pointerId);
+        velX = 0;
       }
     });
     canvas.addEventListener('pointermove', e => {
@@ -261,22 +332,14 @@
     canvas.addEventListener('pointerup', () => dragging = false);
     canvas.addEventListener('pointercancel', () => dragging = false);
 
-    // ปุ่ม
-    document.getElementById('idle').onclick = () => { mode = 'idle'; document.getElementById('status').textContent = 'ยืนอยู่ ♡'; };
-    document.getElementById('walk').onclick = () => { mode = 'walk'; document.getElementById('status').textContent = 'กำลังเดิน ♡'; };
-    document.getElementById('greet').onclick = () => { 
-      mode = 'greet'; 
-      document.getElementById('status').textContent = 'ทักทาย ♡';
-      setTimeout(() => { if (mode === 'greet') mode = 'idle'; }, 2500);
-    };
-    document.getElementById('reset').onclick = () => { posX = W / 2; posY = H - 220; };
+    setMode('idle', 3);
 
-    // ลูป
     let last = performance.now();
     function loop(now) {
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
-      updateAnimation(dt);
+      if (!dragging) updateAnimation(dt);
+      else root.update(posX, posY, -90);
       drawAlice();
       requestAnimationFrame(loop);
     }
